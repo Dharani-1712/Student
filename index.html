@@ -1,0 +1,1254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>UniSIS — Student Information System</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+
+<!-- Firebase SDK (v10 modular via CDN compat layer) -->
+<script type="module">
+  import { initializeApp }        from "https://www.gstatic.com/firebasejs/10.11.0/firebase-app.js";
+  import { getAnalytics }         from "https://www.gstatic.com/firebasejs/10.11.0/firebase-analytics.js";
+  import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
+                                  from "https://www.gstatic.com/firebasejs/10.11.0/firebase-auth.js";
+
+  // ── Your Firebase config ──────────────────────────────────────────────────
+  const firebaseConfig = {
+    apiKey:            "AIzaSyDIVgcyflRaYXwaV5wSeKjb1wsocNdpd_8",
+    authDomain:        "student-ef9fa.firebaseapp.com",
+    projectId:         "student-ef9fa",
+    storageBucket:     "student-ef9fa.firebasestorage.app",
+    messagingSenderId: "668986127367",
+    appId:             "1:668986127367:web:0afbc2b2f6424aeef766a2",
+    measurementId:     "G-Y8WK1F447D"
+  };
+
+  const firebaseApp = initializeApp(firebaseConfig);
+  const analytics   = getAnalytics(firebaseApp);
+  const auth        = getAuth(firebaseApp);
+  const provider    = new GoogleAuthProvider();
+
+  // Expose to global scope so non-module scripts can call them
+  window._firebaseAuth     = auth;
+  window._googleProvider   = provider;
+  window._signInWithPopup  = signInWithPopup;
+  window._firebaseSignOut  = signOut;
+  window._onAuthStateChanged = onAuthStateChanged;
+
+  // Watch auth state — if user is already signed in, auto-restore session
+  onAuthStateChanged(auth, async (fbUser) => {
+    if (fbUser && !window._sessionRestored) {
+      window._sessionRestored = true;
+      // Get a fresh ID token and exchange it for our app JWT
+      const idToken = await fbUser.getIdToken();
+      const role = localStorage.getItem('sis_login_type') || 'staff';
+      await window.firebaseLoginToBackend(idToken, role);
+    }
+  });
+</script>
+
+<style>
+:root {
+  --bg:#07090f; --surface:#0f1623; --surface2:#151e2e; --border:#1c2840;
+  --accent:#4f8ef7; --accent2:#7c6bf0; --green:#0fba81; --warn:#f5a623; --danger:#f04f59;
+  --text:#dde6f5; --muted:#4e6080; --card:#0d1422;
+  --sidebar-w:256px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;overflow-x:hidden}
+
+/* ── LOGIN ── */
+#login-screen{min-height:100vh;display:flex;align-items:stretch}
+.login-left{
+  flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:56px 48px;
+  background:radial-gradient(ellipse at 20% 40%,#4f8ef712 0%,transparent 55%),
+             radial-gradient(ellipse at 80% 75%,#7c6bf00d 0%,transparent 50%);
+}
+.login-right{width:460px;background:var(--surface);border-left:1px solid var(--border);
+  display:flex;align-items:center;justify-content:center;padding:48px 40px}
+@media(max-width:800px){.login-left{display:none}.login-right{width:100%;border:none}}
+
+.brand{display:flex;align-items:center;gap:14px;margin-bottom:40px}
+.brand-icon{width:52px;height:52px;background:linear-gradient(135deg,var(--accent),var(--accent2));
+  border-radius:15px;display:flex;align-items:center;justify-content:center;font-size:24px;flex-shrink:0}
+.brand h1{font-family:'Syne',sans-serif;font-size:26px;font-weight:800;letter-spacing:-.5px}
+.brand p{font-size:13px;color:var(--muted);margin-top:2px}
+
+.feature-list{display:flex;flex-direction:column;gap:14px;max-width:380px}
+.feature-item{display:flex;align-items:flex-start;gap:14px;background:var(--surface);
+  border:1px solid var(--border);border-radius:14px;padding:16px}
+.fi-icon{width:38px;height:38px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:17px;flex-shrink:0}
+
+/* Role tabs */
+.role-tabs{display:flex;background:var(--surface2);border:1px solid var(--border);
+  border-radius:14px;padding:5px;gap:4px;width:100%;margin-bottom:26px}
+.role-tab{flex:1;padding:10px;border-radius:10px;border:none;background:transparent;
+  color:var(--muted);font-size:14px;font-weight:600;cursor:pointer;transition:.2s;
+  font-family:inherit;display:flex;align-items:center;justify-content:center;gap:8px}
+.role-tab.active{color:#fff}
+.role-tab.t-staff.active{background:linear-gradient(135deg,var(--accent),var(--accent2))}
+.role-tab.t-student.active{background:linear-gradient(135deg,var(--green),#0da870)}
+
+/* Form */
+.form-group{width:100%;margin-bottom:16px}
+.form-group label{display:block;font-size:11px;color:var(--muted);margin-bottom:6px;
+  font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.form-group input,.form-group select,.form-group textarea{
+  width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:11px;
+  padding:12px 16px;color:var(--text);font-size:14px;font-family:inherit;outline:none;transition:.2s}
+.form-group input:focus,.form-group select:focus{border-color:var(--accent);box-shadow:0 0 0 3px #4f8ef718}
+
+/* Buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 22px;
+  border-radius:11px;font-size:14px;font-weight:600;cursor:pointer;border:none;transition:.2s;
+  font-family:inherit;width:100%;white-space:nowrap}
+.btn:hover{transform:translateY(-1px);filter:brightness(1.06)}
+.btn:disabled{opacity:.55;cursor:not-allowed;transform:none!important}
+.btn-staff{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff}
+.btn-student{background:linear-gradient(135deg,var(--green),#0da870);color:#fff}
+.btn-sm{padding:8px 16px;font-size:13px;border-radius:9px;width:auto}
+.btn-outline{background:transparent;border:1px solid var(--border);color:var(--text);width:auto}
+.btn-outline:hover{border-color:var(--accent);color:var(--accent)}
+.btn-danger{background:var(--danger);color:#fff;width:auto}
+.btn-success{background:var(--green);color:#fff;width:auto}
+.btn-icon{background:transparent;border:1px solid var(--border);color:var(--muted);width:auto;padding:7px 12px}
+.btn-icon:hover{border-color:var(--accent);color:var(--accent)}
+
+/* Divider */
+.divider{display:flex;align-items:center;gap:12px;margin:20px 0;color:var(--muted);font-size:12px;width:100%}
+.divider::before,.divider::after{content:'';flex:1;height:1px;background:var(--border)}
+
+/* Google button */
+.google-btn{
+  display:flex;align-items:center;justify-content:center;gap:10px;width:100%;
+  padding:12px;border-radius:11px;border:1px solid var(--border);background:var(--surface2);
+  color:var(--text);font-size:14px;font-weight:600;cursor:pointer;transition:.2s;font-family:inherit;
+  position:relative;overflow:hidden}
+.google-btn:hover{border-color:#4285f4;box-shadow:0 0 0 3px #4285f415;background:var(--surface)}
+.google-btn:disabled{opacity:.55;cursor:not-allowed}
+.google-btn svg{width:20px;height:20px;flex-shrink:0}
+
+/* Firebase badge */
+.firebase-badge{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);
+  justify-content:center;margin-top:14px}
+.firebase-badge span{color:#ff6d00;font-weight:700}
+
+/* Error */
+.error-msg{background:#f04f5915;border:1px solid #f04f5940;border-radius:9px;padding:10px 14px;
+  font-size:13px;color:var(--danger);margin-bottom:14px;display:none;width:100%}
+.login-hint{font-size:12px;color:var(--muted);text-align:center;margin-top:14px}
+.login-hint b{color:var(--text)}
+
+/* ── PROFILE SETUP OVERLAY ── */
+#profile-setup{display:none;position:fixed;inset:0;background:#00000098;z-index:500;
+  align-items:center;justify-content:center;backdrop-filter:blur(8px)}
+#profile-setup.open{display:flex}
+.setup-box{background:var(--surface);border:1px solid var(--border);border-radius:20px;
+  width:530px;max-width:95vw;max-height:90vh;overflow-y:auto;padding:38px;animation:popIn .3s ease}
+.setup-box h2{font-family:'Syne',sans-serif;font-size:22px;font-weight:800;margin-bottom:6px}
+.setup-box > p{font-size:13px;color:var(--muted);margin-bottom:28px}
+.setup-user-row{display:flex;align-items:center;gap:12px;background:var(--surface2);
+  border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:24px}
+.setup-user-row img{width:44px;height:44px;border-radius:50%;object-fit:cover}
+.setup-user-row .no-pic{width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2));
+  display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:700;flex-shrink:0}
+.setup-user-name{font-weight:600;font-size:14px}
+.setup-user-email{font-size:12px;color:var(--muted)}
+.form-row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.form-row.three{grid-template-columns:1fr 1fr 1fr}
+
+/* ── APP ── */
+#app{display:none}
+.layout{display:flex;min-height:100vh}
+
+/* Sidebar */
+.sidebar{width:var(--sidebar-w);background:var(--surface);border-right:1px solid var(--border);
+  display:flex;flex-direction:column;position:fixed;height:100vh;z-index:100}
+.sidebar-logo{padding:20px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px}
+.sidebar-logo .icon{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0}
+.staff-icon{background:linear-gradient(135deg,var(--accent),var(--accent2))}
+.student-icon{background:linear-gradient(135deg,var(--green),#0da870)}
+.sidebar-logo .brand-name{font-family:'Syne',sans-serif;font-size:16px;font-weight:800}
+.sidebar-logo .brand-sub{font-size:11px;color:var(--muted)}
+.sidebar-nav{flex:1;padding:14px 10px;overflow-y:auto}
+.nav-section{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;padding:10px 8px 5px;font-weight:600}
+.nav-item{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:10px;
+  cursor:pointer;transition:.15s;font-size:13.5px;color:var(--muted);margin-bottom:1px}
+.nav-item:hover{background:var(--surface2);color:var(--text)}
+.nav-item.staff-on{background:linear-gradient(135deg,#4f8ef720,#7c6bf018);border:1px solid #4f8ef728;color:var(--accent)}
+.nav-item.student-on{background:linear-gradient(135deg,#0fba8118,#0da87012);border:1px solid #0fba8128;color:var(--green)}
+.nav-item i{width:17px;text-align:center;font-size:14px}
+
+.sidebar-user{padding:14px;border-top:1px solid var(--border);display:flex;align-items:center;gap:10px}
+.s-avatar{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;
+  justify-content:center;font-size:13px;font-weight:700;flex-shrink:0;overflow:hidden}
+.s-avatar img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+.staff-av{background:linear-gradient(135deg,var(--accent),var(--accent2))}
+.student-av{background:linear-gradient(135deg,var(--green),#0da870)}
+.user-name{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px}
+.user-role{font-size:11px;color:var(--muted)}
+.logout-btn{margin-left:auto;background:none;border:none;color:var(--muted);cursor:pointer;font-size:15px;padding:4px}
+.logout-btn:hover{color:var(--danger)}
+
+/* Main */
+.main{margin-left:var(--sidebar-w);flex:1;display:flex;flex-direction:column;min-height:100vh}
+.topbar{background:var(--surface);border-bottom:1px solid var(--border);padding:14px 26px;
+  display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:50}
+.page-title{font-family:'Syne',sans-serif;font-size:19px;font-weight:700}
+.content{padding:24px;flex:1}
+
+/* Pages */
+.page{display:none;animation:fadeIn .3s ease}
+.page.active{display:block}
+@keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes slideUp{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:none}}
+@keyframes popIn{from{opacity:0;transform:scale(.95)}to{opacity:1;transform:none}}
+
+/* Stats */
+.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:16px;margin-bottom:22px}
+.stat-card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:20px;
+  position:relative;overflow:hidden;animation:slideUp .4s ease both}
+.stat-card:nth-child(1){animation-delay:.05s}.stat-card:nth-child(2){animation-delay:.10s}
+.stat-card:nth-child(3){animation-delay:.15s}.stat-card:nth-child(4){animation-delay:.20s}
+.sg{position:absolute;top:-20px;right:-20px;width:80px;height:80px;border-radius:50%;opacity:.07}
+.s-icon{width:40px;height:40px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:17px;margin-bottom:12px}
+.stat-value{font-family:'Syne',sans-serif;font-size:30px;font-weight:800;line-height:1}
+.stat-label{font-size:12px;color:var(--muted);margin-top:4px}
+.sc-blue  .s-icon{background:#4f8ef720;color:var(--accent)}   .sc-blue  .sg{background:var(--accent)}
+.sc-purple.s-icon{background:#7c6bf020;color:var(--accent2)}  .sc-purple.sg{background:var(--accent2)}
+.sc-green .s-icon{background:#0fba8120;color:var(--green)}    .sc-green .sg{background:var(--green)}
+.sc-amber .s-icon{background:#f5a62320;color:var(--warn)}     .sc-amber .sg{background:var(--warn)}
+
+/* Charts */
+.charts-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px}
+.chart-card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:20px}
+.chart-title{font-family:'Syne',sans-serif;font-size:14px;font-weight:700;margin-bottom:14px}
+.chart-wrap{position:relative;height:190px}
+
+/* Card & Table */
+.card{background:var(--card);border:1px solid var(--border);border-radius:16px;overflow:hidden;margin-bottom:20px}
+.card-header{padding:15px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between}
+.card-title{font-family:'Syne',sans-serif;font-size:14px;font-weight:700}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th{padding:10px 14px;text-align:left;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:12px 14px;font-size:13px;border-bottom:1px solid var(--border)}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:#ffffff04}
+.badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600}
+.bg-green{background:#0fba8120;color:var(--green)}.bg-red{background:#f04f5920;color:var(--danger)}
+.bg-blue{background:#4f8ef720;color:var(--accent)}.bg-purple{background:#7c6bf020;color:var(--accent2)}
+.bg-amber{background:#f5a62320;color:var(--warn)}
+
+/* Toolbar */
+.toolbar{display:flex;gap:10px;margin-bottom:18px;flex-wrap:wrap;align-items:center}
+.search-box{flex:1;min-width:200px;position:relative}
+.search-box i{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:13px}
+.search-box input{width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:10px;
+  padding:9px 14px 9px 34px;color:var(--text);font-size:13px;font-family:inherit;outline:none}
+.search-box input:focus{border-color:var(--accent)}
+.fsel{background:var(--surface2);border:1px solid var(--border);border-radius:10px;
+  padding:9px 14px;color:var(--text);font-size:13px;font-family:inherit;outline:none;cursor:pointer}
+
+/* Modal */
+.modal-overlay{display:none;position:fixed;inset:0;background:#00000088;z-index:200;
+  align-items:center;justify-content:center;backdrop-filter:blur(4px)}
+.modal-overlay.open{display:flex}
+.modal{background:var(--surface);border:1px solid var(--border);border-radius:20px;width:560px;
+  max-width:95vw;max-height:90vh;overflow-y:auto;animation:popIn .3s ease}
+.modal-header{padding:20px 22px;border-bottom:1px solid var(--border);display:flex;align-items:center;
+  justify-content:space-between;position:sticky;top:0;background:var(--surface);z-index:1}
+.modal-title{font-family:'Syne',sans-serif;font-size:16px;font-weight:700}
+.modal-close{background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer}
+.modal-close:hover{color:var(--text)}
+.modal-body{padding:22px}
+.modal-footer{padding:15px 22px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px}
+
+/* Attendance */
+.att-row{display:flex;align-items:center;justify-content:space-between;background:var(--surface2);
+  border:1px solid var(--border);border-radius:10px;padding:11px 14px;margin-bottom:8px}
+.att-name{font-size:13.5px;font-weight:500}.att-id{font-size:11px;color:var(--muted)}
+.att-toggle{display:flex;gap:6px}
+.att-btn{padding:5px 12px;border-radius:7px;font-size:12px;font-weight:600;border:none;cursor:pointer;transition:.15s}
+.att-btn.present{background:var(--green);color:#fff}
+.att-btn.absent{background:var(--danger);color:#fff}
+.att-btn.off{background:var(--surface);border:1px solid var(--border);color:var(--muted)}
+.att-btn.off:hover{border-color:var(--accent);color:var(--accent)}
+
+/* Progress */
+.progress{height:5px;background:var(--border);border-radius:3px;overflow:hidden}
+.progress-bar{height:100%;border-radius:3px;transition:.3s}
+.pb-hi{background:var(--green)}.pb-md{background:var(--warn)}.pb-lo{background:var(--danger)}
+
+/* Student profile */
+.sp-card{display:flex;gap:20px;align-items:flex-start;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:22px;margin-bottom:22px}
+.sp-avatar{width:76px;height:76px;border-radius:50%;background:linear-gradient(135deg,var(--green),#0da870);
+  display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:700;flex-shrink:0;overflow:hidden}
+.sp-avatar img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+.sp-info h2{font-family:'Syne',sans-serif;font-size:22px;font-weight:800;margin-bottom:4px}
+.sp-meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.sp-tag{background:var(--surface2);border:1px solid var(--border);border-radius:7px;padding:3px 10px;font-size:12px;color:var(--muted)}
+
+/* Grade chips */
+.gchip{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:8px;font-weight:800;font-size:12px}
+.gO{background:#0fba8120;color:var(--green)}.gAp{background:#4f8ef720;color:var(--accent)}
+.gA{background:#7c6bf020;color:var(--accent2)}.gBp{background:#f5a62320;color:var(--warn)}
+.gB{background:#f5a62312;color:#d4901c}.gC{background:#f5621018;color:#f56210}
+.gF{background:#f04f5920;color:var(--danger)}
+
+/* Toast */
+#toast{position:fixed;bottom:22px;right:22px;z-index:9999;display:flex;flex-direction:column;gap:8px}
+.toast-item{background:var(--surface);border:1px solid var(--border);border-radius:11px;
+  padding:11px 16px;font-size:13px;display:flex;align-items:center;gap:9px;min-width:240px;
+  box-shadow:0 8px 32px #00000060;animation:slideUp .3s ease}
+.toast-item.success{border-left:3px solid var(--green)}
+.toast-item.error{border-left:3px solid var(--danger)}
+.toast-item.info{border-left:3px solid var(--accent)}
+
+.spinner{display:inline-block;width:16px;height:16px;border:2px solid var(--border);
+  border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.empty-state{text-align:center;padding:50px 20px;color:var(--muted)}
+.empty-state i{font-size:34px;margin-bottom:10px;opacity:.22}
+.empty-state p{font-size:13px}
+.info-box{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:12px 15px;font-size:13px;color:var(--muted);margin-bottom:14px}
+</style>
+</head>
+<body>
+
+<!-- ══════════ LOGIN ══════════ -->
+<div id="login-screen">
+  <div class="login-left">
+    <div class="brand" style="margin-bottom:44px">
+      <div class="brand-icon">🎓</div>
+      <div><h1>UniSIS</h1><p>University Student Information System</p></div>
+    </div>
+    <div class="feature-list">
+      <div class="feature-item">
+        <div class="fi-icon" style="background:#4f8ef720;color:var(--accent)">👨‍🏫</div>
+        <div><div style="font-weight:600;font-size:14px;margin-bottom:3px">Staff & Admin Portal</div>
+          <div style="font-size:13px;color:var(--muted)">Manage students, mark attendance, enter grades, view analytics.</div></div>
+      </div>
+      <div class="feature-item">
+        <div class="fi-icon" style="background:#0fba8120;color:var(--green)">🎓</div>
+        <div><div style="font-weight:600;font-size:14px;margin-bottom:3px">Student Portal</div>
+          <div style="font-size:13px;color:var(--muted)">View your profile, attendance, and grades in real time.</div></div>
+      </div>
+      <div class="feature-item">
+        <div class="fi-icon" style="background:#ff6d0020;color:#ff6d00">🔥</div>
+        <div><div style="font-weight:600;font-size:14px;margin-bottom:3px">Firebase Google Sign-In</div>
+          <div style="font-size:13px;color:var(--muted)">Instant, secure sign-in with your Google account via Firebase Auth.</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="login-right">
+    <div style="width:100%">
+      <div class="brand" style="justify-content:center;margin-bottom:28px">
+        <div class="brand-icon">🎓</div>
+        <div><h1>UniSIS</h1><p>Sign in to continue</p></div>
+      </div>
+
+      <!-- Role tabs -->
+      <div class="role-tabs">
+        <button class="role-tab t-staff active" id="tab-staff" onclick="switchRole('staff')">
+          <i class="fas fa-user-tie"></i> Staff / Admin
+        </button>
+        <button class="role-tab t-student" id="tab-student" onclick="switchRole('student')">
+          <i class="fas fa-user-graduate"></i> Student
+        </button>
+      </div>
+
+      <div class="error-msg" id="login-error"></div>
+
+      <!-- Username / Password -->
+      <div class="form-group">
+        <label>Username or Email</label>
+        <input type="text" id="login-user" placeholder="Username or email" autocomplete="username"/>
+      </div>
+      <div class="form-group">
+        <label>Password</label>
+        <input type="password" id="login-pass" placeholder="Password" autocomplete="current-password"/>
+      </div>
+      <button class="btn btn-staff" id="login-btn" onclick="doPasswordLogin()">
+        <i class="fas fa-sign-in-alt"></i> <span id="login-btn-text">Sign in as Staff</span>
+      </button>
+
+      <div class="divider">or</div>
+
+      <!-- Google Sign-In via Firebase -->
+      <button class="google-btn" id="google-btn" onclick="doGoogleSignIn()">
+        <svg viewBox="0 0 48 48">
+          <path fill="#FFC107" d="M43.6 20H24v8h11.3C33.7 33 29.3 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3 0 5.7 1.1 7.8 2.9l5.7-5.7C34.1 6.5 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20c11 0 19.6-8 19.6-20 0-1.3-.1-2.7-.4-4z"/>
+          <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 16 19.1 13 24 13c3 0 5.7 1.1 7.8 2.9l5.7-5.7C34.1 6.5 29.3 4 24 4 16.3 4 9.7 8.4 6.3 14.7z"/>
+          <path fill="#4CAF50" d="M24 44c5.2 0 9.9-1.9 13.5-5l-6.2-5.2C29.4 35.6 26.8 36.4 24 36.4c-5.2 0-9.7-3.2-11.3-7.6l-6.6 5.1C9.5 39.7 16.2 44 24 44z"/>
+          <path fill="#1565C0" d="M43.6 20H24v8h11.3c-.9 2.5-2.5 4.6-4.7 6l6.2 5.2C40.9 35.8 44 30.3 44 24c0-1.3-.1-2.7-.4-4z"/>
+        </svg>
+        Continue with Google
+      </button>
+
+      <div class="firebase-badge">
+        <span>🔥</span> Powered by <span>Firebase</span> Authentication
+      </div>
+
+      <div class="login-hint" style="margin-top:16px">
+        Staff: <b>admin / admin123</b> &nbsp;·&nbsp; Student: <b>CS2021001 / student123</b>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════ PROFILE SETUP ══════════ -->
+<div id="profile-setup">
+  <div class="setup-box">
+    <div style="font-size:32px;margin-bottom:10px">👋</div>
+    <h2>Complete Your Profile</h2>
+    <p>You've signed in with Google for the first time. Fill in a few details to get started.</p>
+
+    <!-- Google user preview -->
+    <div class="setup-user-row" id="setup-user-preview"></div>
+
+    <div id="setup-staff-fields">
+      <div class="form-row">
+        <div class="form-group"><label>Department</label>
+          <select id="su-dept"><option value="">Select</option>
+            <option>Computer Science</option><option>Electronics</option>
+            <option>Mechanical</option><option>Civil</option>
+            <option>Business</option><option>Administration</option>
+          </select>
+        </div>
+        <div class="form-group"><label>Designation</label>
+          <input type="text" id="su-desig" placeholder="e.g. Professor"/>
+        </div>
+      </div>
+      <div class="form-group"><label>Phone Number</label>
+        <input type="text" id="su-phone" placeholder="+91 XXXXX XXXXX"/>
+      </div>
+    </div>
+
+    <div id="setup-student-fields" style="display:none">
+      <div class="form-row">
+        <div class="form-group"><label>Roll Number</label>
+          <input type="text" id="su-sid" placeholder="e.g. CS2024001"/>
+        </div>
+        <div class="form-group"><label>Department</label>
+          <select id="su-sdept"><option value="">Select</option>
+            <option>Computer Science</option><option>Electronics</option>
+            <option>Mechanical</option><option>Civil</option><option>Business</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row three">
+        <div class="form-group"><label>Year</label>
+          <select id="su-year"><option>1</option><option>2</option><option>3</option><option>4</option></select>
+        </div>
+        <div class="form-group"><label>Semester</label>
+          <select id="su-sem"><option>1</option><option>2</option></select>
+        </div>
+        <div class="form-group"><label>Gender</label>
+          <select id="su-gender"><option value="">Select</option><option>Male</option><option>Female</option><option>Other</option></select>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>Date of Birth</label>
+          <input type="date" id="su-dob"/>
+        </div>
+        <div class="form-group"><label>Phone Number</label>
+          <input type="text" id="su-phone2" placeholder="+91 XXXXX XXXXX"/>
+        </div>
+      </div>
+    </div>
+
+    <button class="btn btn-staff" id="setup-btn" onclick="submitProfile()" style="margin-top:8px">
+      <i class="fas fa-check"></i> Save & Enter Portal
+    </button>
+  </div>
+</div>
+
+<!-- ══════════ APP ══════════ -->
+<div id="app">
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-logo">
+        <div class="icon" id="sb-icon">🎓</div>
+        <div><div class="brand-name">UniSIS</div><div class="brand-sub" id="sb-sub">Portal</div></div>
+      </div>
+      <nav class="sidebar-nav" id="sb-nav"></nav>
+      <div class="sidebar-user">
+        <div class="s-avatar" id="sb-av-wrap"><span id="sb-av-text">U</span></div>
+        <div><div class="user-name" id="sb-name">User</div><div class="user-role" id="sb-role">—</div></div>
+        <button class="logout-btn" onclick="doLogout()" title="Sign out"><i class="fas fa-sign-out-alt"></i></button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="topbar">
+        <div class="page-title" id="page-heading">Dashboard</div>
+        <div style="display:flex;align-items:center;gap:12px">
+          <span style="font-size:12px;color:var(--muted)" id="topbar-date"></span>
+        </div>
+      </div>
+      <div class="content">
+
+        <!-- STAFF DASHBOARD -->
+        <div class="page" id="page-dashboard">
+          <div class="stats-grid" id="dash-stats"></div>
+          <div class="charts-grid">
+            <div class="chart-card"><div class="chart-title">Students by Department</div><div class="chart-wrap"><canvas id="deptChart"></canvas></div></div>
+            <div class="chart-card"><div class="chart-title">Grade Distribution</div><div class="chart-wrap"><canvas id="gradeChart"></canvas></div></div>
+          </div>
+          <div class="charts-grid">
+            <div class="card" style="margin:0"><div class="card-header"><span class="card-title">🏆 Top Performers</span></div>
+              <div class="table-wrap"><table><thead><tr><th>#</th><th>Student</th><th>Dept</th><th>Avg</th></tr></thead><tbody id="top-tbody"></tbody></table></div></div>
+            <div class="card" style="margin:0"><div class="card-header"><span class="card-title">🆕 Recently Enrolled</span></div>
+              <div class="table-wrap"><table><thead><tr><th>Roll No</th><th>Name</th><th>Year</th></tr></thead><tbody id="recent-tbody"></tbody></table></div></div>
+          </div>
+        </div>
+
+        <!-- STUDENTS -->
+        <div class="page" id="page-students">
+          <div class="toolbar">
+            <div class="search-box"><i class="fas fa-search"></i><input type="text" placeholder="Search name, roll no..." id="s-search" oninput="loadStudents()"/></div>
+            <select class="fsel" id="f-dept" onchange="loadStudents()"><option value="">All Departments</option><option>Computer Science</option><option>Electronics</option><option>Mechanical</option><option>Civil</option><option>Business</option></select>
+            <select class="fsel" id="f-year" onchange="loadStudents()"><option value="">All Years</option><option>1</option><option>2</option><option>3</option><option>4</option></select>
+            <button class="btn btn-staff btn-sm" onclick="openStudentModal()"><i class="fas fa-plus"></i> Add Student</button>
+          </div>
+          <div class="card">
+            <div class="card-header"><span class="card-title">Student Registry</span><span style="font-size:12px;color:var(--muted)" id="s-count"></span></div>
+            <div class="table-wrap"><table><thead><tr><th>Roll No</th><th>Name</th><th>Department</th><th>Year/Sem</th><th>Email</th><th>Status</th><th>Actions</th></tr></thead><tbody id="s-tbody"></tbody></table></div>
+          </div>
+        </div>
+
+        <!-- COURSES -->
+        <div class="page" id="page-courses">
+          <div class="toolbar">
+            <select class="fsel" id="f-cdept" onchange="loadCourses()"><option value="">All Departments</option><option>Computer Science</option><option>Electronics</option><option>Mechanical</option><option>Civil</option><option>Business</option></select>
+            <button class="btn btn-staff btn-sm" onclick="openCourseModal()"><i class="fas fa-plus"></i> Add Course</button>
+          </div>
+          <div class="card">
+            <div class="card-header"><span class="card-title">Course Catalog</span></div>
+            <div class="table-wrap"><table><thead><tr><th>Code</th><th>Name</th><th>Dept</th><th>Credits</th><th>Year</th><th>Sem</th><th>Instructor</th><th>Actions</th></tr></thead><tbody id="c-tbody"></tbody></table></div>
+          </div>
+        </div>
+
+        <!-- ATTENDANCE -->
+        <div class="page" id="page-attendance">
+          <div class="toolbar">
+            <select class="fsel" id="att-course" onchange="loadAttSummary()"><option value="">Select Course</option></select>
+            <input type="date" class="fsel" id="att-date"/>
+            <button class="btn btn-staff btn-sm" onclick="loadMarkAtt()"><i class="fas fa-calendar-check"></i> Mark</button>
+            <button class="btn btn-outline btn-sm" onclick="loadAttSummary()"><i class="fas fa-sync"></i> Summary</button>
+          </div>
+          <div id="att-mark-sec" style="display:none">
+            <div class="card">
+              <div class="card-header"><span class="card-title">Mark Attendance</span>
+                <div style="display:flex;gap:6px">
+                  <button class="btn btn-success btn-sm" onclick="markAll('present')">All Present</button>
+                  <button class="btn btn-danger btn-sm" onclick="markAll('absent')">All Absent</button>
+                  <button class="btn btn-staff btn-sm" onclick="saveAtt()"><i class="fas fa-save"></i> Save</button>
+                </div>
+              </div>
+              <div style="padding:16px" id="att-body"></div>
+            </div>
+          </div>
+          <div id="att-sum-sec">
+            <div class="card"><div class="card-header"><span class="card-title">Attendance Summary</span></div>
+              <div class="table-wrap"><table><thead><tr><th>Roll No</th><th>Name</th><th>Course</th><th>Present</th><th>Total</th><th>%</th></tr></thead><tbody id="att-sum-tbody"></tbody></table></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- GRADES -->
+        <div class="page" id="page-grades">
+          <div class="toolbar">
+            <select class="fsel" id="g-course" onchange="loadGrades()"><option value="">All Courses</option></select>
+            <select class="fsel" id="g-sem"><option value="">All Sems</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select>
+            <select class="fsel" id="g-ay"><option value="">Academic Year</option><option>2023-24</option><option>2024-25</option><option>2025-26</option></select>
+            <button class="btn btn-staff btn-sm" onclick="openGradeModal()"><i class="fas fa-plus"></i> Enter Grade</button>
+            <button class="btn btn-outline btn-sm" onclick="loadGrades()"><i class="fas fa-sync"></i></button>
+          </div>
+          <div class="card"><div class="card-header"><span class="card-title">Grade Sheet</span></div>
+            <div class="table-wrap"><table><thead><tr><th>Roll No</th><th>Student</th><th>Course</th><th>Internal</th><th>Midterm</th><th>Final</th><th>Total</th><th>Grade</th></tr></thead><tbody id="g-tbody"></tbody></table></div>
+          </div>
+        </div>
+
+        <!-- STUDENT HOME -->
+        <div class="page" id="page-student-home">
+          <div id="sp-header"></div>
+          <div class="stats-grid" id="st-stats"></div>
+          <div class="charts-grid">
+            <div class="chart-card"><div class="chart-title">Attendance per Course</div><div class="chart-wrap"><canvas id="myAttChart"></canvas></div></div>
+            <div class="chart-card"><div class="chart-title">My Scores</div><div class="chart-wrap"><canvas id="myGradeChart"></canvas></div></div>
+          </div>
+        </div>
+
+        <!-- STUDENT ATTENDANCE -->
+        <div class="page" id="page-my-att">
+          <div class="card"><div class="card-header"><span class="card-title">My Attendance Record</span></div>
+            <div class="table-wrap"><table><thead><tr><th>Course</th><th>Present</th><th>Total</th><th>Attendance %</th><th>Status</th></tr></thead><tbody id="my-att-tbody"></tbody></table></div>
+          </div>
+        </div>
+
+        <!-- STUDENT GRADES -->
+        <div class="page" id="page-my-grades">
+          <div class="card"><div class="card-header"><span class="card-title">My Grade Report</span></div>
+            <div class="table-wrap"><table><thead><tr><th>Course</th><th>Internal</th><th>Midterm</th><th>Final</th><th>Total</th><th>Grade</th></tr></thead><tbody id="my-g-tbody"></tbody></table></div>
+          </div>
+        </div>
+
+        <!-- SETTINGS -->
+        <div class="page" id="page-settings"><div id="settings-body"></div></div>
+
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- MODALS -->
+<div class="modal-overlay" id="student-modal">
+  <div class="modal">
+    <div class="modal-header"><div class="modal-title" id="sm-title">Add Student</div><button class="modal-close" onclick="closeModal('student-modal')">✕</button></div>
+    <div class="modal-body">
+      <input type="hidden" id="sm-id"/>
+      <div class="form-row"><div class="form-group"><label>Roll Number *</label><input type="text" id="sm-student_id" placeholder="CS2024001"/></div><div class="form-group"><label>Full Name *</label><input type="text" id="sm-name"/></div></div>
+      <div class="form-row"><div class="form-group"><label>Email</label><input type="email" id="sm-email"/></div><div class="form-group"><label>Phone</label><input type="text" id="sm-phone"/></div></div>
+      <div class="form-row three">
+        <div class="form-group"><label>Department *</label><select id="sm-department"><option>Computer Science</option><option>Electronics</option><option>Mechanical</option><option>Civil</option><option>Business</option></select></div>
+        <div class="form-group"><label>Year *</label><select id="sm-year"><option>1</option><option>2</option><option>3</option><option>4</option></select></div>
+        <div class="form-group"><label>Semester</label><select id="sm-semester"><option>1</option><option>2</option></select></div>
+      </div>
+      <div class="form-row"><div class="form-group"><label>Date of Birth</label><input type="date" id="sm-dob"/></div><div class="form-group"><label>Gender</label><select id="sm-gender"><option value="">Select</option><option>Male</option><option>Female</option><option>Other</option></select></div></div>
+      <div class="form-group"><label>Address</label><textarea id="sm-address" rows="2" style="resize:vertical"></textarea></div>
+      <div class="form-row"><div class="form-group"><label>Guardian Name</label><input type="text" id="sm-guardian_name"/></div><div class="form-group"><label>Guardian Phone</label><input type="text" id="sm-guardian_phone"/></div></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-outline btn-sm" onclick="closeModal('student-modal')">Cancel</button><button class="btn btn-staff btn-sm" onclick="saveStudent()">Save</button></div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="course-modal">
+  <div class="modal">
+    <div class="modal-header"><div class="modal-title" id="cm-title">Add Course</div><button class="modal-close" onclick="closeModal('course-modal')">✕</button></div>
+    <div class="modal-body">
+      <input type="hidden" id="cm-id"/>
+      <div class="form-row"><div class="form-group"><label>Code *</label><input type="text" id="cm-code" placeholder="CS101"/></div><div class="form-group"><label>Name *</label><input type="text" id="cm-name"/></div></div>
+      <div class="form-row"><div class="form-group"><label>Department *</label><select id="cm-department"><option>Computer Science</option><option>Electronics</option><option>Mechanical</option><option>Civil</option><option>Business</option></select></div><div class="form-group"><label>Credits</label><select id="cm-credits"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></div></div>
+      <div class="form-row three"><div class="form-group"><label>Year</label><select id="cm-year"><option>1</option><option>2</option><option>3</option><option>4</option></select></div><div class="form-group"><label>Semester</label><select id="cm-semester"><option>1</option><option>2</option></select></div><div class="form-group"><label>Instructor</label><input type="text" id="cm-instructor"/></div></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-outline btn-sm" onclick="closeModal('course-modal')">Cancel</button><button class="btn btn-staff btn-sm" onclick="saveCourse()">Save</button></div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="grade-modal">
+  <div class="modal">
+    <div class="modal-header"><div class="modal-title">Enter Grade</div><button class="modal-close" onclick="closeModal('grade-modal')">✕</button></div>
+    <div class="modal-body">
+      <div class="form-group"><label>Student *</label><select id="gm-student" style="width:100%"></select></div>
+      <div class="form-group"><label>Course *</label><select id="gm-course" style="width:100%"></select></div>
+      <div class="form-row three">
+        <div class="form-group"><label>Internal /20</label><input type="number" id="gm-internal" min="0" max="20" value="0"/></div>
+        <div class="form-group"><label>Midterm /30</label><input type="number" id="gm-midterm" min="0" max="30" value="0"/></div>
+        <div class="form-group"><label>Final /50</label><input type="number" id="gm-final" min="0" max="50" value="0"/></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>Semester</label><select id="gm-sem"><option value="">--</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
+        <div class="form-group"><label>Academic Year</label><select id="gm-ay"><option value="">--</option><option>2023-24</option><option>2024-25</option><option>2025-26</option></select></div>
+      </div>
+      <div class="info-box"><b>Grading:</b> Internal 20% · Midterm 30% · Final 50% → O(≥90) A+(≥80) A(≥70) B+(≥60) B(≥50) C(≥40) F</div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-outline btn-sm" onclick="closeModal('grade-modal')">Cancel</button><button class="btn btn-staff btn-sm" onclick="saveGrade()">Save Grade</button></div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ─────────────────────────────────────────────────────────────────
+const API = 'http://localhost:5000/api';
+let token      = localStorage.getItem('sis_token');
+let curUser    = JSON.parse(localStorage.getItem('sis_user')    || 'null');
+let curStudent = JSON.parse(localStorage.getItem('sis_student') || 'null');
+let loginRole  = localStorage.getItem('sis_login_type') || 'staff';
+let coursesCache = [], studentsCache = [];
+let deptChart, gradeChart, myAttChart, myGradeChart;
+window._sessionRestored = !!token;   // don't auto-restore if already logged in via app JWT
+
+// ─── utils ────────────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const isStudent = () => curUser?.role === 'student';
+const noData = (cols, msg='No records found') =>
+  `<tr><td colspan="${cols}"><div class="empty-state"><i class="fas fa-inbox"></i><p>${msg}</p></div></td></tr>`;
+
+function showToast(msg, type='success') {
+  const icons = { success:'✅', error:'❌', info:'ℹ️' };
+  const el = document.createElement('div');
+  el.className = `toast-item ${type}`;
+  el.innerHTML = `<span>${icons[type]}</span><span>${msg}</span>`;
+  $('toast').appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+}
+function closeModal(id) { $(id).classList.remove('open'); }
+function openModal(id)  { $(id).classList.add('open'); }
+function err(msg) { $('login-error').style.display='block'; $('login-error').textContent=msg; }
+
+async function api(endpoint, opts={}) {
+  const res = await fetch(API + endpoint, {
+    ...opts,
+    headers: { 'Content-Type':'application/json', 'Authorization':`Bearer ${token}`, ...(opts.headers||{}) }
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Request failed');
+  return data;
+}
+
+// ─── Role switch ──────────────────────────────────────────────────
+function switchRole(role) {
+  loginRole = role;
+  $('tab-staff').classList.toggle('active', role==='staff');
+  $('tab-student').classList.toggle('active', role==='student');
+  $('login-btn').className = `btn btn-${role}`;
+  $('login-btn-text').textContent = role==='staff' ? 'Sign in as Staff' : 'Sign in as Student';
+  $('login-error').style.display = 'none';
+}
+
+// ─── Password login ───────────────────────────────────────────────
+async function doPasswordLogin() {
+  const username = $('login-user').value.trim();
+  const password = $('login-pass').value;
+  if (!username || !password) return;
+  setBtnLoading('login-btn', true);
+  try {
+    const data = await fetch(`${API}/auth/login`, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ username, password, loginType: loginRole })
+    }).then(r => r.json());
+    if (data.token) { handleAuthSuccess(data); }
+    else err(data.error || 'Login failed');
+  } catch(e) { err('Cannot connect to server. Make sure backend is running on port 5000.'); }
+  setBtnLoading('login-btn', false);
+}
+$('login-pass').addEventListener('keydown', e => { if(e.key==='Enter') doPasswordLogin(); });
+
+// ─── Google Sign-In via Firebase ──────────────────────────────────
+async function doGoogleSignIn() {
+  const btn = $('google-btn');
+  btn.disabled = true;
+  btn.innerHTML = `<div class="spinner"></div> Connecting to Google...`;
+
+  try {
+    // signInWithPopup opens Google's OAuth popup via Firebase
+    const result = await window._signInWithPopup(window._firebaseAuth, window._googleProvider);
+    const fbUser = result.user;
+    const idToken = await fbUser.getIdToken(true);   // force-refresh token
+    await firebaseLoginToBackend(idToken, loginRole);
+  } catch(e) {
+    if (e.code !== 'auth/popup-closed-by-user') {
+      err('Google Sign-In failed: ' + (e.message || e.code));
+    }
+  }
+  btn.disabled = false;
+  btn.innerHTML = `<svg viewBox="0 0 48 48" style="width:20px;height:20px"><path fill="#FFC107" d="M43.6 20H24v8h11.3C33.7 33 29.3 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3 0 5.7 1.1 7.8 2.9l5.7-5.7C34.1 6.5 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20c11 0 19.6-8 19.6-20 0-1.3-.1-2.7-.4-4z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 16 19.1 13 24 13c3 0 5.7 1.1 7.8 2.9l5.7-5.7C34.1 6.5 29.3 4 24 4 16.3 4 9.7 8.4 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-1.9 13.5-5l-6.2-5.2C29.4 35.6 26.8 36.4 24 36.4c-5.2 0-9.7-3.2-11.3-7.6l-6.6 5.1C9.5 39.7 16.2 44 24 44z"/><path fill="#1565C0" d="M43.6 20H24v8h11.3c-.9 2.5-2.5 4.6-4.7 6l6.2 5.2C40.9 35.8 44 30.3 44 24c0-1.3-.1-2.7-.4-4z"/></svg> Continue with Google`;
+}
+
+// Called by Google button AND by Firebase onAuthStateChanged (auto-restore)
+window.firebaseLoginToBackend = async function(idToken, role) {
+  try {
+    const data = await fetch(`${API}/auth/firebase-login`, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ idToken, loginType: role })
+    }).then(r => r.json());
+    if (data.token) {
+      localStorage.setItem('sis_login_type', role);
+      handleAuthSuccess(data);
+    } else {
+      err(data.error || 'Firebase login failed');
+    }
+  } catch(e) {
+    err('Server error: ' + e.message);
+  }
+};
+
+// ─── Auth success handler ─────────────────────────────────────────
+function handleAuthSuccess(data) {
+  token      = data.token;
+  curUser    = data.user;
+  curStudent = data.student || null;
+  localStorage.setItem('sis_token',   token);
+  localStorage.setItem('sis_user',    JSON.stringify(curUser));
+  localStorage.setItem('sis_student', JSON.stringify(curStudent));
+
+  if (data.isNew) {
+    showProfileSetup();
+  } else {
+    initApp();
+  }
+}
+
+// ─── Logout ───────────────────────────────────────────────────────
+async function doLogout() {
+  try {
+    if (window._firebaseAuth?.currentUser) await window._firebaseSignOut(window._firebaseAuth);
+  } catch(e) {}
+  token = null; curUser = null; curStudent = null;
+  localStorage.removeItem('sis_token');
+  localStorage.removeItem('sis_user');
+  localStorage.removeItem('sis_student');
+  window._sessionRestored = false;
+  $('app').style.display = 'none';
+  $('login-screen').style.display = 'flex';
+  $('login-error').style.display = 'none';
+  $('login-user').value = ''; $('login-pass').value = '';
+}
+
+// ─── Profile setup ────────────────────────────────────────────────
+function showProfileSetup() {
+  const isStd = curUser?.role === 'student';
+  $('setup-staff-fields').style.display   = isStd ? 'none' : 'block';
+  $('setup-student-fields').style.display = isStd ? 'block' : 'none';
+  $('setup-btn').className = `btn btn-${isStd ? 'student' : 'staff'}`;
+
+  const pic = curUser?.google_picture;
+  $('setup-user-preview').innerHTML = `
+    ${pic ? `<img src="${pic}" style="width:44px;height:44px;border-radius:50%;object-fit:cover;flex-shrink:0"/>` 
+           : `<div class="no-pic">${(curUser?.name||'?')[0]}</div>`}
+    <div>
+      <div class="setup-user-name">${curUser?.name || ''}</div>
+      <div class="setup-user-email">${curUser?.email || ''}</div>
+    </div>
+    <div style="margin-left:auto"><span class="badge ${isStd?'bg-green':'bg-blue'}">${curUser?.role}</span></div>`;
+
+  $('profile-setup').classList.add('open');
+  $('login-screen').style.display = 'none';
+}
+
+async function submitProfile() {
+  const isStd = curUser?.role === 'student';
+  const body = isStd ? {
+    department: $('su-sdept').value,
+    year:       $('su-year').value,
+    semester:   $('su-sem').value,
+    gender:     $('su-gender').value,
+    dob:        $('su-dob').value,
+    phone:      $('su-phone2').value,
+    student_id: $('su-sid').value,
+  } : {
+    department:  $('su-dept').value,
+    designation: $('su-desig').value,
+    phone:       $('su-phone').value,
+  };
+
+  setBtnLoading('setup-btn', true);
+  try {
+    const res = await api('/auth/complete-profile', { method:'POST', body: JSON.stringify(body) });
+    curUser    = res.user;
+    curStudent = res.student || null;
+    localStorage.setItem('sis_user',    JSON.stringify(curUser));
+    localStorage.setItem('sis_student', JSON.stringify(curStudent));
+    $('profile-setup').classList.remove('open');
+    showToast('Welcome to UniSIS! 🎉');
+    initApp();
+  } catch(e) { showToast(e.message, 'error'); }
+  setBtnLoading('setup-btn', false);
+}
+
+// ─── App init ─────────────────────────────────────────────────────
+function initApp() {
+  $('login-screen').style.display = 'none';
+  $('profile-setup').classList.remove('open');
+  $('app').style.display = 'block';
+
+  $('topbar-date').textContent = new Date().toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+  $('sb-name').textContent = curUser?.name || 'User';
+  $('sb-role').textContent = curUser?.designation || curUser?.role;
+
+  const pic = curUser?.google_picture;
+  if (pic) {
+    $('sb-av-wrap').innerHTML = `<img src="${pic}"/>`;
+    $('sb-av-wrap').className = 's-avatar';
+  } else {
+    $('sb-av-wrap').className = `s-avatar ${isStudent() ? 'student-av' : 'staff-av'}`;
+    $('sb-av-text').textContent = (curUser?.name||'U')[0].toUpperCase();
+  }
+
+  buildSidebar();
+  refreshSelects();
+  if (isStudent()) {
+    $('sb-icon').textContent = '🎓';
+    $('sb-sub').textContent = 'Student Portal';
+    showPage('student-home');
+  } else {
+    $('sb-icon').textContent = '🎓';
+    $('sb-sub').textContent = 'Staff Portal';
+    showPage('dashboard');
+  }
+}
+
+function buildSidebar() {
+  const nav = $('sb-nav');
+  if (isStudent()) {
+    nav.innerHTML = `
+      <div class="nav-section">My Portal</div>
+      <div class="nav-item" onclick="showPage('student-home')" id="nav-student-home"><i class="fas fa-home"></i> My Dashboard</div>
+      <div class="nav-item" onclick="showPage('my-att')" id="nav-my-att"><i class="fas fa-calendar-check"></i> My Attendance</div>
+      <div class="nav-item" onclick="showPage('my-grades')" id="nav-my-grades"><i class="fas fa-chart-bar"></i> My Grades</div>
+      <div class="nav-section">Account</div>
+      <div class="nav-item" onclick="showPage('settings')" id="nav-settings"><i class="fas fa-cog"></i> Settings</div>`;
+  } else {
+    nav.innerHTML = `
+      <div class="nav-section">Overview</div>
+      <div class="nav-item" onclick="showPage('dashboard')" id="nav-dashboard"><i class="fas fa-th-large"></i> Dashboard</div>
+      <div class="nav-section">Academic</div>
+      <div class="nav-item" onclick="showPage('students')" id="nav-students"><i class="fas fa-user-graduate"></i> Students</div>
+      <div class="nav-item" onclick="showPage('courses')" id="nav-courses"><i class="fas fa-book"></i> Courses</div>
+      <div class="nav-item" onclick="showPage('attendance')" id="nav-attendance"><i class="fas fa-calendar-check"></i> Attendance</div>
+      <div class="nav-item" onclick="showPage('grades')" id="nav-grades"><i class="fas fa-chart-bar"></i> Grades & Results</div>
+      <div class="nav-section">Account</div>
+      <div class="nav-item" onclick="showPage('settings')" id="nav-settings"><i class="fas fa-cog"></i> Settings</div>`;
+  }
+}
+
+function showPage(page) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('staff-on','student-on'));
+  $(`page-${page}`)?.classList.add('active');
+  $(`nav-${page}`)?.classList.add(isStudent() ? 'student-on' : 'staff-on');
+  const titles = {
+    dashboard:'Dashboard', students:'Students', courses:'Courses',
+    attendance:'Attendance', grades:'Grades & Results', settings:'Settings',
+    'student-home':'My Dashboard', 'my-att':'My Attendance', 'my-grades':'My Grades'
+  };
+  $('page-heading').textContent = titles[page] || page;
+  const loaders = {
+    dashboard: loadDashboard, students: loadStudents, courses: loadCourses,
+    attendance: loadAttSummary, grades: loadGrades,
+    'student-home': loadStudentHome, 'my-att': loadMyAtt,
+    'my-grades': loadMyGrades, settings: loadSettings
+  };
+  loaders[page]?.();
+}
+
+// ─── Dashboard ────────────────────────────────────────────────────
+async function loadDashboard() {
+  try {
+    const d = await api('/dashboard/stats');
+    $('dash-stats').innerHTML = `
+      <div class="stat-card sc-blue"><div class="sg"></div><div class="s-icon"><i class="fas fa-users"></i></div><div class="stat-value">${d.totalStudents}</div><div class="stat-label">Active Students</div></div>
+      <div class="stat-card sc-purple"><div class="sg"></div><div class="s-icon"><i class="fas fa-book-open"></i></div><div class="stat-value">${d.totalCourses}</div><div class="stat-label">Courses</div></div>
+      <div class="stat-card sc-green"><div class="sg"></div><div class="s-icon"><i class="fas fa-check-circle"></i></div><div class="stat-value">${d.avgAttendance||'—'}${d.avgAttendance?'%':''}</div><div class="stat-label">Avg. Attendance</div></div>
+      <div class="stat-card sc-amber"><div class="sg"></div><div class="s-icon"><i class="fas fa-building"></i></div><div class="stat-value">${d.totalDepts}</div><div class="stat-label">Departments</div></div>`;
+
+    if(deptChart) deptChart.destroy();
+    deptChart = new Chart($('deptChart'), {
+      type:'doughnut',
+      data:{ labels:d.deptBreakdown.map(x=>x.department), datasets:[{data:d.deptBreakdown.map(x=>x.count), backgroundColor:['#4f8ef7','#7c6bf0','#0fba81','#f5a623','#f04f59'], borderWidth:0}] },
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{color:'#4e6080',font:{size:11}}}}}
+    });
+
+    const gc={O:'#0fba81','A+':'#4f8ef7',A:'#7c6bf0','B+':'#f5a623',B:'#d4901c',C:'#f56210',F:'#f04f59'};
+    if(gradeChart) gradeChart.destroy();
+    gradeChart = new Chart($('gradeChart'), {
+      type:'bar',
+      data:{ labels:d.gradeDistribution.map(x=>x.grade), datasets:[{data:d.gradeDistribution.map(x=>x.count), backgroundColor:d.gradeDistribution.map(x=>gc[x.grade]||'#4f8ef7'), borderRadius:6, borderWidth:0}] },
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{ticks:{color:'#4e6080'},grid:{display:false}},y:{ticks:{color:'#4e6080'},grid:{color:'#1c2840'}}}}
+    });
+
+    $('top-tbody').innerHTML = d.topStudents.map((s,i)=>`<tr><td>${i+1}</td><td><b>${s.name}</b><br><span style="font-size:11px;color:var(--muted)">${s.roll_no}</span></td><td>${s.department}</td><td><b style="color:var(--accent)">${s.avg_score}</b></td></tr>`).join('') || noData(4);
+    $('recent-tbody').innerHTML = d.recentStudents.map(s=>`<tr><td><span class="badge bg-blue">${s.student_id}</span></td><td>${s.name}</td><td>Year ${s.year}</td></tr>`).join('') || noData(3);
+  } catch(e) { showToast('Dashboard error: '+e.message,'error'); }
+}
+
+// ─── Students ─────────────────────────────────────────────────────
+async function loadStudents() {
+  let url = '/students?';
+  const dept=$('f-dept').value, year=$('f-year').value, search=$('s-search').value;
+  if(dept)   url += `department=${encodeURIComponent(dept)}&`;
+  if(year)   url += `year=${year}&`;
+  if(search) url += `search=${encodeURIComponent(search)}&`;
+  try {
+    studentsCache = await api(url);
+    $('s-count').textContent = `${studentsCache.length} records`;
+    $('s-tbody').innerHTML = studentsCache.length ? studentsCache.map(s=>`
+      <tr>
+        <td><span class="badge bg-blue">${s.student_id}</span></td>
+        <td><b>${s.name}</b>${s.gender?`<br><span style="font-size:11px;color:var(--muted)">${s.gender}</span>`:''}</td>
+        <td>${s.department}</td><td>Yr ${s.year} · Sm ${s.semester||1}</td>
+        <td>${s.email||'—'}</td>
+        <td><span class="badge ${s.status==='active'?'bg-green':'bg-red'}">${s.status}</span></td>
+        <td>
+          <button class="btn btn-icon btn-sm" onclick='editStudent(${JSON.stringify(s)})'><i class="fas fa-edit"></i></button>
+          <button class="btn btn-danger btn-sm" onclick="deleteStudent('${s.id}','${s.name}')"><i class="fas fa-trash"></i></button>
+        </td>
+      </tr>`).join('') : noData(7);
+  } catch(e) { showToast(e.message,'error'); }
+}
+
+function openStudentModal(s=null) {
+  ['id','student_id','name','email','phone','dob','gender','department','year','semester','address','guardian_name','guardian_phone'].forEach(f=>{
+    const el=$('sm-'+f); if(el) el.value=s?(s[f]||''):'';
+  });
+  $('sm-title').textContent = s ? 'Edit Student' : 'Add Student';
+  openModal('student-modal');
+}
+function editStudent(s) { openStudentModal(s); }
+
+async function saveStudent() {
+  const id = $('sm-id').value;
+  const body = {};
+  ['student_id','name','email','phone','dob','gender','department','year','semester','address','guardian_name','guardian_phone'].forEach(f=>body[f]=$('sm-'+f).value);
+  if (!body.student_id||!body.name||!body.department) return showToast('Roll No, Name, Dept required','error');
+  try {
+    if(id) await api(`/students/${id}`,{method:'PUT',body:JSON.stringify(body)});
+    else   await api('/students',       {method:'POST',body:JSON.stringify(body)});
+    closeModal('student-modal'); showToast(id?'Updated':'Student added'); loadStudents(); refreshSelects();
+  } catch(e) { showToast(e.message,'error'); }
+}
+
+async function deleteStudent(id,name) {
+  if(!confirm(`Delete "${name}"?`)) return;
+  try { await api(`/students/${id}`,{method:'DELETE'}); showToast('Deleted'); loadStudents(); } catch(e) { showToast(e.message,'error'); }
+}
+
+// ─── Courses ──────────────────────────────────────────────────────
+async function loadCourses() {
+  const dept = $('f-cdept').value;
+  try {
+    coursesCache = await api('/courses'+(dept?`?department=${encodeURIComponent(dept)}`:''));
+    $('c-tbody').innerHTML = coursesCache.length ? coursesCache.map(c=>`
+      <tr>
+        <td><span class="badge bg-purple">${c.code}</span></td>
+        <td><b>${c.name}</b></td><td>${c.department}</td><td>${c.credits}</td><td>${c.year}</td><td>${c.semester}</td><td>${c.instructor||'TBD'}</td>
+        <td>
+          <button class="btn btn-icon btn-sm" onclick='editCourse(${JSON.stringify(c)})'><i class="fas fa-edit"></i></button>
+          <button class="btn btn-danger btn-sm" onclick="deleteCourse('${c.id}')"><i class="fas fa-trash"></i></button>
+        </td>
+      </tr>`).join('') : noData(8);
+  } catch(e) { showToast(e.message,'error'); }
+}
+function openCourseModal(c=null) {
+  ['id','code','name','department','credits','year','semester','instructor'].forEach(f=>{const el=$('cm-'+f);if(el)el.value=c?(c[f]||''):''});
+  $('cm-title').textContent=c?'Edit Course':'Add Course'; openModal('course-modal');
+}
+function editCourse(c) { openCourseModal(c); }
+async function saveCourse() {
+  const id=$('cm-id').value;
+  const body={};
+  ['code','name','department','credits','year','semester','instructor'].forEach(f=>body[f]=$('cm-'+f).value);
+  if(!body.code||!body.name||!body.department) return showToast('Code, Name, Dept required','error');
+  try {
+    if(id) await api(`/courses/${id}`,{method:'PUT',body:JSON.stringify(body)});
+    else   await api('/courses',       {method:'POST',body:JSON.stringify(body)});
+    closeModal('course-modal'); showToast(id?'Updated':'Course added'); loadCourses(); refreshSelects();
+  } catch(e) { showToast(e.message,'error'); }
+}
+async function deleteCourse(id) {
+  if(!confirm('Delete this course?')) return;
+  try { await api(`/courses/${id}`,{method:'DELETE'}); showToast('Deleted'); loadCourses(); } catch(e) { showToast(e.message,'error'); }
+}
+
+// ─── Attendance ───────────────────────────────────────────────────
+async function loadAttSummary() {
+  $('att-mark-sec').style.display='none'; $('att-sum-sec').style.display='block';
+  const cid=$('att-course').value;
+  try {
+    const data = await api('/attendance/summary'+(cid?`?course_id=${cid}`:''));
+    $('att-sum-tbody').innerHTML = data.length ? data.map(r=>{
+      const pct=r.percentage||0, cls=pct>=75?'pb-hi':pct>=50?'pb-md':'pb-lo';
+      return `<tr><td>${r.roll_no}</td><td>${r.student_name}</td><td>${r.course_code} - ${r.course_name}</td>
+        <td>${r.present_count}</td><td>${r.total_classes}</td>
+        <td><div style="display:flex;align-items:center;gap:8px">
+          <div class="progress" style="flex:1"><div class="progress-bar ${cls}" style="width:${pct}%"></div></div>
+          <b style="font-size:13px;color:${pct>=75?'var(--green)':pct>=50?'var(--warn)':'var(--danger)'}">${pct}%</b>
+        </div></td></tr>`;
+    }).join('') : noData(6,'Select a course and mark attendance to see summary');
+  } catch(e) { showToast(e.message,'error'); }
+}
+
+async function loadMarkAtt() {
+  const cid=$('att-course').value, date=$('att-date').value||new Date().toISOString().split('T')[0];
+  if(!cid) return showToast('Select a course first','error');
+  $('att-date').value=date;
+  try {
+    const [students, existing] = await Promise.all([api('/students'), api(`/attendance?course_id=${cid}&date=${date}`)]);
+    const map={}; existing.forEach(e=>map[e.student_id]=e.status);
+    $('att-body').innerHTML = students.length ? students.map(s=>`
+      <div class="att-row" id="ar-${s.id}">
+        <div><div class="att-name">${s.name}</div><div class="att-id">${s.student_id} · ${s.department}</div></div>
+        <div class="att-toggle">
+          <button class="att-btn ${map[s.id]==='present'?'present':'off'}" id="ap-${s.id}" onclick="setAtt('${s.id}','present')">Present</button>
+          <button class="att-btn ${map[s.id]==='absent'?'absent':'off'}"  id="aa-${s.id}" onclick="setAtt('${s.id}','absent')">Absent</button>
+        </div>
+      </div>`).join('') : '<p style="color:var(--muted);padding:16px">No students.</p>';
+    $('att-mark-sec').style.display='block'; $('att-sum-sec').style.display='none';
+  } catch(e) { showToast(e.message,'error'); }
+}
+function setAtt(id,s) { $(`ap-${id}`).className=`att-btn ${s==='present'?'present':'off'}`; $(`aa-${id}`).className=`att-btn ${s==='absent'?'absent':'off'}`; }
+function markAll(s) { document.querySelectorAll('.att-row').forEach(r=>setAtt(r.id.replace('ar-',''),s)); }
+async function saveAtt() {
+  const cid=$('att-course').value, date=$('att-date').value;
+  const records=[]; document.querySelectorAll('.att-row').forEach(r=>{
+    const id=r.id.replace('ar-','');
+    const s=$(`ap-${id}`).classList.contains('present')?'present':$(`aa-${id}`).classList.contains('absent')?'absent':null;
+    if(s) records.push({student_id:id,status:s});
+  });
+  if(!records.length) return showToast('Nothing to save','error');
+  try { await api('/attendance',{method:'POST',body:JSON.stringify({course_id:cid,date,records})}); showToast(`Saved ${records.length} records`); loadAttSummary(); } catch(e) { showToast(e.message,'error'); }
+}
+
+// ─── Grades ───────────────────────────────────────────────────────
+async function loadGrades() {
+  let url='/grades?';
+  const cid=$('g-course').value, sem=$('g-sem').value, ay=$('g-ay').value;
+  if(cid)url+=`course_id=${cid}&`; if(sem)url+=`semester=${sem}&`; if(ay)url+=`academic_year=${encodeURIComponent(ay)}&`;
+  try {
+    const data=await api(url);
+    const gc={O:'gO','A+':'gAp',A:'gA','B+':'gBp',B:'gB',C:'gC',F:'gF'};
+    $('g-tbody').innerHTML=data.length?data.map(g=>`
+      <tr><td>${g.roll_no}</td><td><b>${g.student_name}</b></td><td>${g.course_code} - ${g.course_name}</td>
+      <td>${g.internal}</td><td>${g.midterm}</td><td>${g.final}</td>
+      <td><b>${parseFloat(g.total).toFixed(1)}</b></td>
+      <td><div class="gchip ${gc[g.grade]||'gF'}">${g.grade}</div></td></tr>`).join(''):noData(8);
+  } catch(e) { showToast(e.message,'error'); }
+}
+function openGradeModal() { ['gm-internal','gm-midterm','gm-final'].forEach(id=>$(id).value=0); openModal('grade-modal'); }
+async function saveGrade() {
+  const body={student_id:$('gm-student').value,course_id:$('gm-course').value,
+    internal:$('gm-internal').value,midterm:$('gm-midterm').value,final:$('gm-final').value,
+    semester:$('gm-sem').value,academic_year:$('gm-ay').value};
+  if(!body.student_id||!body.course_id) return showToast('Select student and course','error');
+  try { const r=await api('/grades',{method:'POST',body:JSON.stringify(body)}); closeModal('grade-modal'); showToast(`Grade: ${r.grade} (${r.total})`); loadGrades(); } catch(e) { showToast(e.message,'error'); }
+}
+
+// ─── Student portal ───────────────────────────────────────────────
+async function loadStudentHome() {
+  if(!curStudent) { $('sp-header').innerHTML='<div class="info-box">No student profile linked. Contact admin.</div>'; return; }
+  const s=curStudent, pic=curUser?.google_picture;
+  $('sp-header').innerHTML=`
+    <div class="sp-card">
+      <div class="sp-avatar">${pic?`<img src="${pic}"/>`:(s.name[0])}</div>
+      <div class="sp-info">
+        <h2>${s.name}</h2>
+        <div style="font-size:13px;color:var(--muted)">${s.email||''}</div>
+        <div class="sp-meta">
+          <span class="sp-tag">📋 ${s.student_id}</span>
+          <span class="sp-tag">🏛 ${s.department}</span>
+          <span class="sp-tag">📅 Year ${s.year} · Sem ${s.semester||1}</span>
+          <span class="badge ${s.status==='active'?'bg-green':'bg-red'}">${s.status}</span>
+        </div>
+      </div>
+    </div>`;
+  try {
+    const [attData, gradesData] = await Promise.all([
+      api(`/attendance/summary?student_id=${s.id}`),
+      api(`/grades?student_id=${s.id}`)
+    ]);
+    const avgAtt = attData.length ? (attData.reduce((a,x)=>a+x.percentage,0)/attData.length).toFixed(1) : '—';
+    const avgScore = gradesData.length ? (gradesData.reduce((a,x)=>a+parseFloat(x.total),0)/gradesData.length).toFixed(1) : '—';
+    $('st-stats').innerHTML=`
+      <div class="stat-card sc-green"><div class="sg"></div><div class="s-icon"><i class="fas fa-calendar-check"></i></div><div class="stat-value">${avgAtt}${avgAtt!=='—'?'%':''}</div><div class="stat-label">Avg. Attendance</div></div>
+      <div class="stat-card sc-blue"><div class="sg"></div><div class="s-icon"><i class="fas fa-graduation-cap"></i></div><div class="stat-value">${avgScore}</div><div class="stat-label">Avg. Score</div></div>
+      <div class="stat-card sc-purple"><div class="sg"></div><div class="s-icon"><i class="fas fa-book"></i></div><div class="stat-value">${gradesData.length}</div><div class="stat-label">Graded Courses</div></div>
+      <div class="stat-card sc-amber"><div class="sg"></div><div class="s-icon"><i class="fas fa-building"></i></div><div class="stat-value">Yr ${s.year}</div><div class="stat-label">${s.department}</div></div>`;
+
+    if(myAttChart) myAttChart.destroy();
+    myAttChart = new Chart($('myAttChart'),{
+      type:'bar',
+      data:{ labels:attData.map(x=>x.course_code), datasets:[{data:attData.map(x=>x.percentage), backgroundColor:attData.map(x=>x.percentage>=75?'#0fba81':x.percentage>=50?'#f5a623':'#f04f59'), borderRadius:6, borderWidth:0}] },
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{ticks:{color:'#4e6080'},grid:{display:false}},y:{max:100,ticks:{color:'#4e6080'},grid:{color:'#1c2840'}}}}
+    });
+    if(myGradeChart) myGradeChart.destroy();
+    myGradeChart = new Chart($('myGradeChart'),{
+      type:'radar',
+      data:{ labels:gradesData.map(x=>x.course_code), datasets:[{data:gradesData.map(x=>x.total), backgroundColor:'#4f8ef720', borderColor:'#4f8ef7', pointBackgroundColor:'#4f8ef7', borderWidth:2}] },
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{r:{ticks:{color:'#4e6080',backdropColor:'transparent'},grid:{color:'#1c2840'},pointLabels:{color:'#4e6080'}}}}
+    });
+  } catch(e) {}
+}
+
+async function loadMyAtt() {
+  if(!curStudent) return;
+  try {
+    const data=await api(`/attendance/summary?student_id=${curStudent.id}`);
+    $('my-att-tbody').innerHTML=data.length?data.map(r=>{
+      const pct=r.percentage||0, cls=pct>=75?'pb-hi':pct>=50?'pb-md':'pb-lo';
+      return `<tr><td><b>${r.course_code}</b> - ${r.course_name}</td><td>${r.present_count}</td><td>${r.total_classes}</td>
+        <td><div style="display:flex;align-items:center;gap:8px"><div class="progress" style="flex:1"><div class="progress-bar ${cls}" style="width:${pct}%"></div></div><b>${pct}%</b></div></td>
+        <td><span class="badge ${pct>=75?'bg-green':pct>=50?'bg-amber':'bg-red'}">${pct>=75?'Good':pct>=50?'Average':'Low'}</span></td></tr>`;
+    }).join('') : noData(5,'No attendance records yet');
+  } catch(e) { showToast(e.message,'error'); }
+}
+
+async function loadMyGrades() {
+  if(!curStudent) return;
+  try {
+    const data=await api(`/grades?student_id=${curStudent.id}`);
+    const gc={O:'gO','A+':'gAp',A:'gA','B+':'gBp',B:'gB',C:'gC',F:'gF'};
+    $('my-g-tbody').innerHTML=data.length?data.map(g=>`
+      <tr><td><b>${g.course_code}</b> - ${g.course_name}</td>
+      <td>${g.internal}</td><td>${g.midterm}</td><td>${g.final}</td>
+      <td><b>${parseFloat(g.total).toFixed(1)}</b></td>
+      <td><div class="gchip ${gc[g.grade]||'gF'}">${g.grade}</div></td></tr>`).join('') : noData(6,'No grades entered yet');
+  } catch(e) { showToast(e.message,'error'); }
+}
+
+// ─── Settings ─────────────────────────────────────────────────────
+function loadSettings() {
+  const u=curUser, pic=u?.google_picture;
+  $('settings-body').innerHTML=`
+    <div class="card" style="max-width:480px">
+      <div class="card-header"><span class="card-title">Account Information</span></div>
+      <div style="padding:20px">
+        <div style="display:flex;align-items:center;gap:14px;margin-bottom:22px">
+          <div class="s-avatar ${isStudent()?'student-av':'staff-av'}" style="width:56px;height:56px;font-size:22px">
+            ${pic?`<img src="${pic}"/>`:(u?.name[0]||'U').toUpperCase()}
+          </div>
+          <div>
+            <div style="font-size:17px;font-weight:700">${u?.name}</div>
+            <div style="color:var(--muted);font-size:13px">${u?.email||''}</div>
+          </div>
+        </div>
+        <table style="width:100%;font-size:13px">
+          <tr><td style="color:var(--muted);padding:7px 0;border:none">Role</td><td style="border:none"><span class="badge ${u?.role==='student'?'bg-green':u?.role==='admin'?'bg-purple':'bg-blue'}">${u?.role}</span></td></tr>
+          <tr><td style="color:var(--muted);padding:7px 0;border:none">Department</td><td style="border:none">${u?.department||'—'}</td></tr>
+          ${u?.designation?`<tr><td style="color:var(--muted);padding:7px 0;border:none">Designation</td><td style="border:none">${u.designation}</td></tr>`:''}
+          ${u?.phone?`<tr><td style="color:var(--muted);padding:7px 0;border:none">Phone</td><td style="border:none">${u.phone}</td></tr>`:''}
+          <tr><td style="color:var(--muted);padding:7px 0;border:none">Sign-In Method</td><td style="border:none">${u?.google_id?'🔥 Firebase Google':'🔑 Username/Password'}</td></tr>
+        </table>
+        <div style="margin-top:20px">
+          <button class="btn btn-danger btn-sm" onclick="doLogout()"><i class="fas fa-sign-out-alt"></i> Sign Out</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+// ─── Selects refresh ──────────────────────────────────────────────
+async function refreshSelects() {
+  try {
+    const [courses, students] = await Promise.all([api('/courses'), api('/students')]);
+    coursesCache=courses; studentsCache=students;
+    const co = courses.map(c=>`<option value="${c.id}">${c.code} - ${c.name}</option>`).join('');
+    $('att-course').innerHTML = '<option value="">Select Course</option>'+co;
+    $('g-course').innerHTML   = '<option value="">All Courses</option>'+co;
+    $('gm-course').innerHTML  = '<option value="">Select Course</option>'+co;
+    $('gm-student').innerHTML = '<option value="">Select Student</option>'+students.map(s=>`<option value="${s.id}">${s.student_id} - ${s.name}</option>`).join('');
+  } catch(e){}
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────
+function setBtnLoading(id, loading) {
+  const btn=$(id);
+  if(!btn) return;
+  btn.disabled = loading;
+  if(loading) { btn._orig=btn.innerHTML; btn.innerHTML='<div class="spinner"></div> Please wait...'; }
+  else if(btn._orig) { btn.innerHTML=btn._orig; }
+}
+
+// ─── Boot ─────────────────────────────────────────────────────────
+if (token && curUser) {
+  initApp();
+}
+$('att-date').value = new Date().toISOString().split('T')[0];
+</script>
+</body>
+</html>
